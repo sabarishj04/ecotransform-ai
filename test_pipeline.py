@@ -6,6 +6,7 @@ Tests API endpoints, database persistence, and environmental impact calculations
 import unittest
 import json
 import base64
+import io
 from app import app
 import database as db
 
@@ -163,6 +164,76 @@ class EcoTransformTestCase(unittest.TestCase):
         self.assertEqual(res.status_code, 400)
         data = res.get_json()
         self.assertEqual(data.get("error_code"), "EMPTY_DESCRIPTION")
+
+    def test_invalid_file_type_validation(self):
+        # Multipart upload with unsupported extension
+        res_multi = self.client.post('/api/analyze',
+            headers={'X-Session-ID': 'test_err_session'},
+            data={'image': (io.BytesIO(b'not an image'), 'malware.exe'), 'input_method': 'image_upload'},
+            content_type='multipart/form-data'
+        )
+        self.assertEqual(res_multi.status_code, 400)
+        self.assertEqual(res_multi.get_json().get("error_code"), "INVALID_FILE_TYPE")
+
+        # Base64 JSON upload with unsupported extension
+        res_b64 = self.client.post('/api/analyze',
+            headers={'X-Session-ID': 'test_err_session'},
+            json={
+                'input_method': 'image_upload',
+                'image_b64': 'data:text/plain;base64,aGVsbG8=',
+                'filename': 'notes.txt'
+            }
+        )
+        self.assertEqual(res_b64.status_code, 400)
+        self.assertEqual(res_b64.get_json().get("error_code"), "INVALID_FILE_TYPE")
+
+    def test_explicit_empty_text_and_manual_modes(self):
+        # JSON text_description missing/whitespace description -> EMPTY_DESCRIPTION
+        res_json_text = self.client.post('/api/analyze',
+            headers={'X-Session-ID': 'test_err_session'},
+            json={'input_method': 'text_description', 'description': '   '}
+        )
+        self.assertEqual(res_json_text.status_code, 400)
+        self.assertEqual(res_json_text.get_json().get("error_code"), "EMPTY_DESCRIPTION")
+
+        # Form-data text_description with empty description -> EMPTY_DESCRIPTION
+        res_form_text = self.client.post('/api/analyze',
+            headers={'X-Session-ID': 'test_err_session'},
+            data={'input_method': 'text_description', 'description': ''},
+            content_type='multipart/form-data'
+        )
+        self.assertEqual(res_form_text.status_code, 400)
+        self.assertEqual(res_form_text.get_json().get("error_code"), "EMPTY_DESCRIPTION")
+
+        # JSON manual_selection with empty/missing material_category -> EMPTY_CATEGORY
+        res_json_manual = self.client.post('/api/analyze',
+            headers={'X-Session-ID': 'test_err_session'},
+            json={'input_method': 'manual_selection', 'material_category': ''}
+        )
+        self.assertEqual(res_json_manual.status_code, 400)
+        self.assertEqual(res_json_manual.get_json().get("error_code"), "EMPTY_CATEGORY")
+
+        # Form-data manual_selection with empty material_category -> EMPTY_CATEGORY
+        res_form_manual = self.client.post('/api/analyze',
+            headers={'X-Session-ID': 'test_err_session'},
+            data={'input_method': 'manual_selection', 'material_category': '   '},
+            content_type='multipart/form-data'
+        )
+        self.assertEqual(res_form_manual.status_code, 400)
+        self.assertEqual(res_form_manual.get_json().get("error_code"), "EMPTY_CATEGORY")
+
+        # Manual selection with empty description key still returns EMPTY_CATEGORY
+        res_manual_with_desc = self.client.post('/api/analyze',
+            headers={'X-Session-ID': 'test_err_session'},
+            json={'input_method': 'manual_selection', 'material_category': '', 'description': ''}
+        )
+        self.assertEqual(res_manual_with_desc.status_code, 400)
+        self.assertEqual(res_manual_with_desc.get_json().get("error_code"), "EMPTY_CATEGORY")
+
+        # Empty body still returns NO_INPUT_PROVIDED
+        res_empty = self.client.post('/api/analyze', json={})
+        self.assertEqual(res_empty.status_code, 400)
+        self.assertEqual(res_empty.get_json().get("error_code"), "NO_INPUT_PROVIDED")
 
 if __name__ == '__main__':
     unittest.main()

@@ -115,28 +115,40 @@ def analyze():
         file = request.files["image"]
         if file.filename != "":
             filename = secure_filename(file.filename)
+            if not allowed_file(filename):
+                return jsonify({
+                    "error_code": "INVALID_FILE_TYPE",
+                    "message": "Unsupported file type. Allowed formats: PNG, JPG, JPEG, WEBP."
+                }), 400
             image_bytes = file.read()
             input_method = request.form.get("input_method", "image_upload")
     
     # Check JSON body (Base64 image, text description, or manual category selection)
     elif request.is_json:
-        data = request.json
-        input_method = data.get("input_method", "image_upload")
-        scanned_barcode = data.get("barcode", "").strip()
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            data = {}
+        input_method = (data.get("input_method") or "image_upload").strip()
+        scanned_barcode = str(data.get("barcode") or "").strip()
         manual_correction = data.get("manual_correction")
         
         # Method 1 & 2: Base64 image
         if "image_b64" in data and data["image_b64"]:
+            raw_filename = data.get("filename") or ("camera_capture.jpg" if input_method == "camera" else "upload.jpg")
+            filename = secure_filename(str(raw_filename))
+            if not allowed_file(filename):
+                return jsonify({
+                    "error_code": "INVALID_FILE_TYPE",
+                    "message": "Unsupported file type. Allowed formats: PNG, JPG, JPEG, WEBP."
+                }), 400
             raw_b64 = data["image_b64"]
             # Strip data-URI prefix (e.g. "data:image/jpeg;base64,")
             if "," in raw_b64:
                 raw_b64 = raw_b64.split(",", 1)[1]
             try:
                 image_bytes = base64.b64decode(raw_b64)
-                filename = data.get("filename", "camera_capture.jpg" if input_method == "camera" else "upload.jpg")
             except Exception:
                 # Graceful fallback: treat filename as a text hint instead of hard-failing
-                filename = data.get("filename", "unknown_item.jpg")
                 hint = filename.rsplit(".", 1)[0].replace("_", " ")
                 analysis_result = analyze_waste_text(description=hint, material_hint="")
                 item_name = analysis_result.get("item_name") or hint
@@ -149,7 +161,7 @@ def analyze():
                 return jsonify(saved_record), 200
 
         # Method: Direct Barcode / QR Code identification
-        elif input_method == "barcode_scan" or scanned_barcode:
+        elif input_method == "barcode_scan" or (input_method not in ("text_description", "manual_selection") and scanned_barcode):
             barcode_res = lookup_barcode_product(scanned_barcode)
 
             # If manual correction provided by user
@@ -198,11 +210,11 @@ def analyze():
             return jsonify(saved_record), 200
 
         # Method 3: Text Description
-        elif input_method == "text_description" or ("description" in data and not image_bytes):
-            description = data.get("description", "").strip()
-            material_hint = data.get("material_category", "").strip()
-            clarification_answer = data.get("clarification_answer", "").strip()
-            bypass_clarification = data.get("bypass_clarification", False)
+        elif input_method == "text_description" or (input_method != "manual_selection" and "description" in data and not image_bytes):
+            description = str(data.get("description") or "").strip()
+            material_hint = str(data.get("material_category") or "").strip()
+            clarification_answer = str(data.get("clarification_answer") or "").strip()
+            bypass_clarification = bool(data.get("bypass_clarification", False))
 
             if not description:
                 return jsonify({
@@ -239,8 +251,8 @@ def analyze():
 
         # Method 4: Manual Material Selection
         elif input_method == "manual_selection" or ("material_category" in data and not image_bytes):
-            material_category = data.get("material_category", "").strip()
-            item_details = data.get("item_details", "").strip()
+            material_category = str(data.get("material_category") or "").strip()
+            item_details = str(data.get("item_details") or "").strip()
             if not material_category:
                 return jsonify({
                     "error_code": "EMPTY_CATEGORY",
@@ -260,17 +272,27 @@ def analyze():
 
     # Also check if text / manual came through form-data
     if not image_bytes:
-        form_method = request.form.get("input_method")
-        if form_method == "text_description" and request.form.get("description"):
-            desc = request.form.get("description").strip()
-            hint = request.form.get("material_category", "").strip()
+        form_method = (request.form.get("input_method") or "").strip()
+        if form_method == "text_description" or (not form_method and "description" in request.form):
+            desc = (request.form.get("description") or "").strip()
+            if not desc:
+                return jsonify({
+                    "error_code": "EMPTY_DESCRIPTION",
+                    "message": "Please enter a description of the waste item."
+                }), 400
+            hint = (request.form.get("material_category") or "").strip()
             analysis_result = analyze_waste_text(desc, material_hint=hint)
             saved_record = db.save_scan_result(session_id, analysis_result, image_preview="")
             saved_record["input_method"] = "text_description"
             return jsonify(saved_record), 200
-        elif form_method == "manual_selection" and request.form.get("material_category"):
-            category = request.form.get("material_category").strip()
-            details = request.form.get("item_details", "").strip()
+        elif form_method == "manual_selection" or (not form_method and "material_category" in request.form):
+            category = (request.form.get("material_category") or "").strip()
+            if not category:
+                return jsonify({
+                    "error_code": "EMPTY_CATEGORY",
+                    "message": "Please select a material category from the list."
+                }), 400
+            details = (request.form.get("item_details") or "").strip()
             desc = f"{details} ({category})" if details else category
             analysis_result = analyze_waste_text(desc, material_hint=category)
             saved_record = db.save_scan_result(session_id, analysis_result, image_preview="")
