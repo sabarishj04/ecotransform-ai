@@ -112,6 +112,7 @@ pip install -r requirements.txt
 # Optional: enable live Gemini multimodal inference (falls back to offline heuristics if unset)
 # PowerShell: $env:GEMINI_API_KEY="your-gemini-api-key"
 python app.py
+
 ```
 
 Open `http://127.0.0.1:8000` in your browser, or run the test suite with:
