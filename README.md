@@ -13,7 +13,7 @@
 
 ---
 
-## 🎯 Problem & Innovation (Why EcoTransform AI?)
+## 🎯 Problem & Innovation (Why EcoTransform AI?) 
 
 Most recycling apps stop at binary sorting ("trash vs. recycle"), which fails when packaging has mixed resins, local municipal rules differ, or the item retains high upcycling value. EcoTransform AI closes the loop across five pillars:
 
