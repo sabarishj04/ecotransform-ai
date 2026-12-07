@@ -105,6 +105,14 @@ ecotransform-ai/
 
 ---
 
+## 👥 Contributors
+
+- [Sabarish J](https://github.com/sabarishj04)
+- [Sujith Srinivasa D G](https://github.com/Sujith-Srinivasa)
+- [Ashwin P M](https://github.com/ashwinpm24109-art)
+
+---
+
 ## 🚀 Quick Start (Local Setup)
 
 ```bash
